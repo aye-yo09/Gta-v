@@ -1,7 +1,0 @@
-Build status: SOURCE PACKAGE CREATED; Android APK NOT BUILT.
-
-Reason: this environment does not have Android SDK/NDK or Gradle installed. The project is prepared for Android Studio/Android NDK.
-
-The supplied Android app is a standalone Vulkan capability probe. It is not the GTA V APK and does not inject into or modify GTA V.
-
-No FSR SDK binaries or proprietary/prebuilt AMD runtime components are bundled. Add the official AMD FidelityFX SDK components and license notices in the developer's build environment after confirming the target device meets requirements.
