@@ -1,51 +1,51 @@
 name: Unzip upload
 on:
-  push:
-    paths:
-      - 'upload.zip'
-      - 'upload.zip.*'
-      - 'upload.z[0-9][0-9]'
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "Base name of your upload (upload -> upload.zip / upload.zip.001 / upload.z01)"
+        default: "upload"
+        required: true
 permissions:
   contents: write
-concurrency:
-  group: unzip-upload
-  cancel-in-progress: false
 jobs:
   unzip:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Join parts and extract
+        env:
+          NAME: ${{ inputs.name }}
         run: |
           set -e
           shopt -s nullglob
-          p7=(upload.zip.[0-9][0-9][0-9])   # 7-Zip / ZArchiver style: upload.zip.001, .002 ...
-          pz=(upload.z[0-9][0-9])           # classic split: upload.z01, upload.z02 ... + upload.zip
+          p7=("$NAME".zip.[0-9][0-9][0-9])   # upload.zip.001, .002 ...
+          pz=("$NAME".z[0-9][0-9])           # upload.z01, .z02 ... + upload.zip
 
           if [ ${#p7[@]} -gt 0 ]; then
             i=1
             for p in "${p7[@]}"; do
-              exp=$(printf "upload.zip.%03d" $i)
-              [ "$p" = "$exp" ] || { echo "Missing $exp. Waiting for the other parts."; exit 0; }
+              exp=$(printf "%s.zip.%03d" "$NAME" $i)
+              [ "$p" = "$exp" ] || { echo "Missing $exp. Upload it and run again."; exit 1; }
               i=$((i+1))
             done
             cat "${p7[@]}" > /tmp/full.zip
             cleanup=("${p7[@]}")
           elif [ ${#pz[@]} -gt 0 ]; then
-            [ -f upload.zip ] || { echo "Waiting for upload.zip (last part)."; exit 0; }
+            [ -f "$NAME.zip" ] || { echo "Missing $NAME.zip (the last part). Upload it and run again."; exit 1; }
             i=1
             for p in "${pz[@]}"; do
-              exp=$(printf "upload.z%02d" $i)
-              [ "$p" = "$exp" ] || { echo "Missing $exp. Waiting for the other parts."; exit 0; }
+              exp=$(printf "%s.z%02d" "$NAME" $i)
+              [ "$p" = "$exp" ] || { echo "Missing $exp. Upload it and run again."; exit 1; }
               i=$((i+1))
             done
-            zip -s 0 upload.zip --out /tmp/full.zip
-            cleanup=("${pz[@]}" upload.zip)
-          elif [ -f upload.zip ]; then
-            cp upload.zip /tmp/full.zip
-            cleanup=(upload.zip)
+            zip -s 0 "$NAME.zip" --out /tmp/full.zip
+            cleanup=("${pz[@]}" "$NAME.zip")
+          elif [ -f "$NAME.zip" ]; then
+            cp "$NAME.zip" /tmp/full.zip
+            cleanup=("$NAME.zip")
           else
-            echo "No upload found."; exit 0
+            echo "No file named $NAME.zip, $NAME.zip.001 or $NAME.z01 found in the repo root."; exit 1
           fi
 
           unzip -o /tmp/full.zip -x '.github/*'
@@ -59,5 +59,5 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add -A
-          git commit -m "Unpack upload" || exit 0
+          git commit -m "Unpack $NAME" || exit 0
           git push
