@@ -1,19 +1,63 @@
 name: Unzip upload
 on:
   push:
-    paths: ['upload.zip']
+    paths:
+      - 'upload.zip'
+      - 'upload.zip.*'
+      - 'upload.z[0-9][0-9]'
 permissions:
   contents: write
+concurrency:
+  group: unzip-upload
+  cancel-in-progress: false
 jobs:
   unzip:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          unzip -o upload.zip
-          rm upload.zip
+      - name: Join parts and extract
+        run: |
+          set -e
+          shopt -s nullglob
+          p7=(upload.zip.[0-9][0-9][0-9])   # 7-Zip / ZArchiver style: upload.zip.001, .002 ...
+          pz=(upload.z[0-9][0-9])           # classic split: upload.z01, upload.z02 ... + upload.zip
+
+          if [ ${#p7[@]} -gt 0 ]; then
+            i=1
+            for p in "${p7[@]}"; do
+              exp=$(printf "upload.zip.%03d" $i)
+              [ "$p" = "$exp" ] || { echo "Missing $exp. Waiting for the other parts."; exit 0; }
+              i=$((i+1))
+            done
+            cat "${p7[@]}" > /tmp/full.zip
+            cleanup=("${p7[@]}")
+          elif [ ${#pz[@]} -gt 0 ]; then
+            [ -f upload.zip ] || { echo "Waiting for upload.zip (last part)."; exit 0; }
+            i=1
+            for p in "${pz[@]}"; do
+              exp=$(printf "upload.z%02d" $i)
+              [ "$p" = "$exp" ] || { echo "Missing $exp. Waiting for the other parts."; exit 0; }
+              i=$((i+1))
+            done
+            zip -s 0 upload.zip --out /tmp/full.zip
+            cleanup=("${pz[@]}" upload.zip)
+          elif [ -f upload.zip ]; then
+            cp upload.zip /tmp/full.zip
+            cleanup=(upload.zip)
+          else
+            echo "No upload found."; exit 0
+          fi
+
+          unzip -o /tmp/full.zip -x '.github/*'
+          rm -f "${cleanup[@]}"
+
+          big=$(find . -path ./.git -prune -o -type f -size +99M -print)
+          if [ -n "$big" ]; then
+            echo "These files are over GitHub's 100 MB limit:"; echo "$big"; exit 1
+          fi
+
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add -A
-          git commit -m "Unpack upload.zip" || exit 0
+          git commit -m "Unpack upload" || exit 0
           git push
